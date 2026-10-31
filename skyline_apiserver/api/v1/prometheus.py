@@ -25,9 +25,21 @@ from skyline_apiserver.api import deps
 from skyline_apiserver.config import CONF
 from skyline_apiserver.types import constants
 from skyline_apiserver.utils.httpclient import _http_request
-from skyline_apiserver.utils.roles import is_system_admin_or_reader
+from skyline_apiserver.utils.roles import assert_system_admin_or_reader, is_system_admin_or_reader
 
 router = APIRouter()
+
+
+def _assert_can_query(profile: schemas.Profile) -> None:
+    # The query is sent to Prometheus with Skyline's own credentials and
+    # Prometheus knows nothing about Keystone projects. The caller controls
+    # the PromQL expression, so filtering the results by their project_id
+    # label does not keep other projects' series out: label_replace() can
+    # set that label to any value. Only system admins and readers may query.
+    assert_system_admin_or_reader(
+        profile=profile,
+        exception="Not allowed to query Prometheus.",
+    )
 
 
 def get_prometheus_query_response(
@@ -102,6 +114,7 @@ def get_prometheus_query_range_response(
     responses={
         200: {"model": schemas.PrometheusQueryResponse},
         401: {"model": schemas.UnauthorizedMessage},
+        403: {"model": schemas.ForbiddenMessage},
         500: {"model": schemas.InternalServerErrorMessage},
     },
     response_model=schemas.PrometheusQueryResponse,
@@ -115,6 +128,8 @@ def prometheus_query(
     timeout: str = Query(None, description="The timeout to filter."),
     profile: schemas.Profile = Depends(deps.get_profile_update_jwt),
 ) -> schemas.PrometheusQueryResponse:
+    _assert_can_query(profile)
+
     kwargs = {}
     if query is not None:
         kwargs["query"] = query
@@ -147,6 +162,7 @@ def prometheus_query(
     responses={
         200: {"model": schemas.PrometheusQueryRangeResponse},
         401: {"model": schemas.UnauthorizedMessage},
+        403: {"model": schemas.ForbiddenMessage},
         500: {"model": schemas.InternalServerErrorMessage},
     },
     response_model=schemas.PrometheusQueryRangeResponse,
@@ -162,6 +178,8 @@ def prometheus_query_range(
     timeout: str = Query(None, description="The timeout to filter."),
     profile: schemas.Profile = Depends(deps.get_profile_update_jwt),
 ) -> schemas.PrometheusQueryRangeResponse:
+    _assert_can_query(profile)
+
     kwargs = {}
     if query is not None:
         kwargs["query"] = query
