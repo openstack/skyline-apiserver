@@ -1,0 +1,14 @@
+---
+security:
+  - |
+    The ``/api/v1/query`` and ``/api/v1/query_range`` APIs, which send a
+    PromQL expression to the configured Prometheus, are now restricted to
+    users with a system admin or system reader role (the
+    ``system_admin_roles`` and ``system_reader_roles`` options). Other users
+    get HTTP 403. Before, any authenticated user could read any series stored
+    in that Prometheus, including other projects' metrics and platform
+    metrics: the results were filtered by their ``project_id`` label, but the
+    caller controls the expression and can rewrite that label, for example
+    with ``label_replace()``. skyline-console only calls these APIs from the
+    administrator Monitor Center pages. See
+    `LP#2172655 <https://bugs.launchpad.net/skyline-apiserver/+bug/2172655>`_.
