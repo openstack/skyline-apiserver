@@ -17,7 +17,7 @@ from __future__ import annotations
 import warnings
 from dataclasses import InitVar, dataclass, field
 from pathlib import Path, PurePath
-from typing import Any, Dict, Iterator, NamedTuple, Sequence, Tuple, Type
+from typing import Any, Dict, Iterator, List, NamedTuple, Sequence, Tuple, Type
 
 import yaml
 from immutables import Map, MapItems, MapKeys, MapValues
@@ -27,6 +27,50 @@ from pydantic import BaseModel, create_model
 class ConfigPath(NamedTuple):
     config_dir_path: str
     config_file_path: str
+
+
+def _load_yaml_file(path: str) -> Dict[str, Any]:
+    with open(path) as f:
+        try:
+            data = yaml.safe_load(f)
+        except Exception as e:
+            raise ValueError(f"Load config file error: {path}: {e}") from e
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError(f"Config file is not a mapping: {path}")
+    for group, options in data.items():
+        # A group with no options left, e.g. all of them commented out, loads as
+        # None. Read it as an empty mapping so it does not replace the group
+        # from an earlier file when merged.
+        if options is None:
+            data[group] = {}
+        elif not isinstance(options, dict):
+            raise ValueError(f"Config group {group} is not a mapping: {path}")
+    return data
+
+
+def _merge_config(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge override into base. Mappings are merged key by key, any other value
+    replaces the one in base."""
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            _merge_config(base[key], value)
+        else:
+            base[key] = value
+    return base
+
+
+def _get_config_snippet_paths(config_file_path: str) -> List[str]:
+    """Return the *.yaml files in the <config file>.d directory, in name order.
+
+    For /etc/skyline/skyline.yaml the directory is /etc/skyline/skyline.yaml.d.
+    It is optional, so a missing directory gives an empty list.
+    """
+    snippet_dir = Path(f"{config_file_path}.d")
+    if not snippet_dir.is_dir():
+        return []
+    return sorted(path.as_posix() for path in snippet_dir.glob("*.yaml") if path.is_file())
 
 
 @dataclass(frozen=True)
@@ -115,11 +159,10 @@ class Configuration:
         if not Path(config_file_path).exists():
             raise ValueError(f"Not found config file: {config_file_path}")
 
-        with open(config_file_path) as f:
-            try:
-                object.__setattr__(self, "config", yaml.safe_load(f))
-            except Exception:
-                raise ValueError("Load config file error")
+        config = _load_yaml_file(config_file_path)
+        for snippet_path in _get_config_snippet_paths(config_file_path):
+            _merge_config(config, _load_yaml_file(snippet_path))
+        object.__setattr__(self, "config", config)
 
         for group in self._groups.values():
             for opt in group._opts.values():

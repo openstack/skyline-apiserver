@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
+from unittest import mock
 
 import pytest
 from _pytest.fixtures import SubRequest
@@ -687,3 +688,124 @@ class TestConfiguration:
             assert name in group_names
             assert item in groups
             assert id(item) in group_ids
+
+    @staticmethod
+    def _snippet_config() -> Configuration:
+        return Configuration(
+            [
+                Group(
+                    "default",
+                    [
+                        Opt("database_url", "", StrictStr, default="sqlite://"),
+                        Opt("debug", "", StrictBool, default=False),
+                    ],
+                ),
+                Group("openstack", [Opt("keystone_url", "", StrictStr, default="")]),
+            ],
+        )
+
+    @pytest.mark.parametrize(
+        "content",
+        (
+            pytest.param("", id="empty_file"),
+            pytest.param("default:\nopenstack:\n", id="empty_groups"),
+        ),
+    )
+    def test_configuration_setup_config_file_defaults(self, tmp_path: Path, content: str) -> None:
+        tmp_path.joinpath("skyline.yaml").write_text(content)
+        config = self._snippet_config()
+        config.setup("skyline", {"OS_CONFIG_DIR": tmp_path.as_posix()})
+        assert config.default.debug is False
+        assert config.default.database_url == "sqlite://"
+        assert config.openstack.keystone_url == ""
+
+    def test_configuration_setup_merges_snippets(self, tmp_path: Path) -> None:
+        tmp_path.joinpath("skyline.yaml").write_text(
+            "default:\n"
+            "  database_url: mysql://from-file\n"
+            "  debug: true\n"
+            "openstack:\n"
+            "  keystone_url: http://keystone\n",
+        )
+        snippet_dir = tmp_path.joinpath("skyline.yaml.d")
+        snippet_dir.mkdir()
+        snippet_dir.joinpath("10-database.yaml").write_text(
+            "default:\n  database_url: mysql://from-10\n",
+        )
+        snippet_dir.joinpath("20-database.yaml").write_text(
+            "default:\n  database_url: mysql://from-20\n",
+        )
+        # Empty files, files without the .yaml suffix and directories are not merged.
+        snippet_dir.joinpath("30-empty.yaml").write_text("")
+        snippet_dir.joinpath("40-ignored.yml").write_text(
+            "default:\n  database_url: mysql://ignored\n",
+        )
+        snippet_dir.joinpath("50-dir.yaml").mkdir()
+        # List the files in reverse name order so the merge order cannot depend
+        # on the order the filesystem happens to return them in.
+        real_glob = Path.glob
+
+        def reversed_glob(self: Path, pattern: str) -> List[Path]:
+            return sorted(real_glob(self, pattern), reverse=True)
+
+        config = self._snippet_config()
+        with mock.patch.object(Path, "glob", reversed_glob):
+            config.setup("skyline", {"OS_CONFIG_DIR": tmp_path.as_posix()})
+        assert config.default.database_url == "mysql://from-20"
+        assert config.default.debug is True
+        assert config.openstack.keystone_url == "http://keystone"
+
+    def test_configuration_setup_snippet_empty_group(self, tmp_path: Path) -> None:
+        tmp_path.joinpath("skyline.yaml").write_text(
+            "default:\n  database_url: mysql://from-file\n  debug: true\n",
+        )
+        snippet_dir = tmp_path.joinpath("skyline.yaml.d")
+        snippet_dir.mkdir()
+        # Every option commented out leaves the group as null, which must not
+        # wipe the group from skyline.yaml.
+        snippet_dir.joinpath("10-database.yaml").write_text(
+            "default:\n  # database_url: mysql://from-10\n",
+        )
+        config = self._snippet_config()
+        config.setup("skyline", {"OS_CONFIG_DIR": tmp_path.as_posix()})
+        assert config.default.database_url == "mysql://from-file"
+        assert config.default.debug is True
+
+    @pytest.mark.parametrize(
+        "snippet_name, snippet_content, error",
+        (
+            pytest.param(
+                "10-list.yaml",
+                "- not\n- a mapping\n",
+                r"Config file is not a mapping: .*10-list\.yaml$",
+                id="file_not_mapping",
+            ),
+            pytest.param(
+                "10-default.yaml",
+                "default: mysql://oops\n",
+                r"Config group default is not a mapping: .*10-default\.yaml$",
+                id="group_not_mapping",
+            ),
+            # The YAML parser's message, with the line and column, follows the path.
+            pytest.param(
+                "10-broken.yaml",
+                "default: [\n",
+                r"(?s)Load config file error: .*10-broken\.yaml: .*line",
+                id="invalid_yaml",
+            ),
+        ),
+    )
+    def test_configuration_setup_snippet_error(
+        self,
+        tmp_path: Path,
+        snippet_name: str,
+        snippet_content: str,
+        error: str,
+    ) -> None:
+        tmp_path.joinpath("skyline.yaml").write_text("{}")
+        snippet_dir = tmp_path.joinpath("skyline.yaml.d")
+        snippet_dir.mkdir()
+        snippet_dir.joinpath(snippet_name).write_text(snippet_content)
+        config = self._snippet_config()
+        with pytest.raises(ValueError, match=error):
+            config.setup("skyline", {"OS_CONFIG_DIR": tmp_path.as_posix()})

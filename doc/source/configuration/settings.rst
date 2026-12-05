@@ -138,3 +138,35 @@ Example:
       - name: adfs
         protocol: openid
         label: Corporate ADFS
+
+Configuration snippets
+----------------------
+
+Besides ``skyline.yaml``, Skyline reads every ``*.yaml`` file in the
+``skyline.yaml.d`` directory next to it, for example
+``/etc/skyline/skyline.yaml.d``. The directory is optional. The files are
+merged over ``skyline.yaml`` in name order, so a later file wins over an
+earlier one. Mappings are merged key by key, so a snippet only needs the
+options it changes; any other value, a list included, replaces the one before
+it. Empty files are skipped, and a file that is not a mapping is an error.
+
+A group whose value is null does not change that group. YAML produces null
+when the group is present and every option under it is commented out:
+
+.. code-block:: yaml
+
+    default:
+      # database_url: mysql://skyline:password@127.0.0.1:3306/skyline
+
+Skyline reads that group as an empty mapping. Options already set for the
+group in ``skyline.yaml`` or an earlier snippet stay as they are. The null
+value does not remove the group or any of its options.
+
+This lets a deployment keep secrets apart from the rest of the configuration.
+For example, ``/etc/skyline/skyline.yaml.d/10-database.yaml`` can hold only
+the database URL:
+
+.. code-block:: yaml
+
+    default:
+      database_url: mysql://skyline:password@127.0.0.1:3306/skyline
