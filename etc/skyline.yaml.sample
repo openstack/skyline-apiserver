@@ -23,6 +23,8 @@ openstack:
   base_domains:
   - heat_user_domain
   default_region: RegionOne
+  domain_manager_roles:
+  - manager
   enforce_new_defaults: true
   extension_mapping:
     floating-ip-port-forwarding: neutron_port_forwarding

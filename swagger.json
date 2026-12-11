@@ -2811,6 +2811,14 @@
                     "default_region": {
                         "type": "string",
                         "title": "Default Region"
+                    },
+                    "domain_manager_roles": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Domain Manager Roles",
+                        "description": "Roles of a domain-scoped token that enable the domain identity area"
                     }
                 },
                 "type": "object",
@@ -3511,6 +3519,18 @@
                         "title": "Uuid",
                         "description": "UUID"
                     },
+                    "domain_scope_token": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Domain Scope Token",
+                        "description": "Domain-scoped Keystone token, present when the user has role assignments on a domain (domain manager persona)"
+                    },
                     "project": {
                         "$ref": "#/components/schemas/Project",
                         "description": "User project"
@@ -3604,6 +3624,44 @@
                         ],
                         "title": "Regions",
                         "description": "Available regions for the user"
+                    },
+                    "domain": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/Domain"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Domain the domain-scoped token is scoped to"
+                    },
+                    "domain_roles": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "$ref": "#/components/schemas/Role"
+                                },
+                                "type": "array"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Domain Roles",
+                        "description": "Roles carried by the domain-scoped token"
+                    },
+                    "domain_scope_token_exp": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Domain Scope Token Exp",
+                        "description": "Domain-scoped token expiration time"
                     }
                 },
                 "type": "object",
@@ -4162,6 +4220,17 @@
                     "url": {
                         "type": "string",
                         "title": "Url"
+                    },
+                    "label": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Label"
                     }
                 },
                 "type": "object",
